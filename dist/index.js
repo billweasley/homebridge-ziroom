@@ -506,12 +506,13 @@ class ZiroomRequest {
         return headers;
     }
     getJwtPayload() {
-        const [, payload] = this.token.split('.');
+        var _this_token;
+        const parts = (null == (_this_token = this.token) ? void 0 : _this_token.split('.')) ?? [];
+        if (parts.length < 2) return null;
         try {
-            const payloadString = Buffer.from(payload, 'base64').toString('utf8');
+            const payloadString = Buffer.from(parts[1], 'base64').toString('utf8');
             return JSON.parse(payloadString);
         } catch (error) {
-            this.log.error(String(error));
             return null;
         }
     }
