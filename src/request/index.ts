@@ -60,7 +60,7 @@ export class ZiroomRequest {
       const token = await login(this.options.account, this.options.password);
       if (token) {
         this.token = token;
-        this.tokenExpiredAt = Date.now() + 1000 * 60 * 60 * 24 * 3;
+        this.tokenExpiredAt = Date.now() + 1000 * 60 * 60 * 2;
       }
     }
   }
