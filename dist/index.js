@@ -369,10 +369,10 @@ class Lock01 extends BaseAccessory {
         battery.getCharacteristic(this.Characteristic.StatusLowBattery).onGet(this.getLowBatteryStatus.bind(this));
         const unlock = this.setServices('unlock', this.platform.Service.ContactSensor, "\u6700\u8FD1\u5F00\u9501");
         unlock.getCharacteristic(this.Characteristic.ContactSensorState).onGet(this.getUnlockState.bind(this));
-        const tempPwd = this.setServices('temp-password', this.platform.Service.StatelessProgrammableSwitch, "\u751F\u6210\u4E34\u65F6\u5BC6\u7801");
-        tempPwd.getCharacteristic(this.Characteristic.ProgrammableSwitchEvent).onSet(this.onTempPasswordTrigger.bind(this));
-        const permPwd = this.setServices('permanent-password', this.platform.Service.StatelessProgrammableSwitch, "\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801");
-        permPwd.getCharacteristic(this.Characteristic.ProgrammableSwitchEvent).onSet(this.onPermanentPasswordTrigger.bind(this));
+        const tempPwd = this.setServices('temp-password', this.platform.Service.Switch, "\u751F\u6210\u4E34\u65F6\u5BC6\u7801");
+        tempPwd.getCharacteristic(this.Characteristic.On).onSet(this.onTempPasswordTrigger.bind(this));
+        const permPwd = this.setServices('permanent-password', this.platform.Service.Switch, "\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801");
+        permPwd.getCharacteristic(this.Characteristic.On).onSet(this.onPermanentPasswordTrigger.bind(this));
         this.updateBattery();
         this.updateUnlockRecord();
         this.startPolling(this.platform.getPollingIntervalMs('lockPollIntervalMinutes', 60));
@@ -428,7 +428,9 @@ class Lock01 extends BaseAccessory {
         return Number.isFinite(minutes) && minutes > 0 ? minutes : 60;
     }
     async onTempPasswordTrigger(value) {
-        if (value !== this.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS) return;
+        var _this_services_temppassword;
+        null == (_this_services_temppassword = this.services['temp-password']) || _this_services_temppassword.getCharacteristic(this.Characteristic.On).updateValue(false);
+        if (true !== value) return;
         const password = this.getTempPassword();
         const validMinutes = this.getTempPasswordValidMinutes();
         const now = Math.floor(Date.now() / 1000);
@@ -441,7 +443,9 @@ class Lock01 extends BaseAccessory {
         }
     }
     async onPermanentPasswordTrigger(value) {
-        if (value !== this.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS) return;
+        var _this_services_permanentpassword;
+        null == (_this_services_permanentpassword = this.services['permanent-password']) || _this_services_permanentpassword.getCharacteristic(this.Characteristic.On).updateValue(false);
+        if (true !== value) return;
         const password = this.platform.config.lockNewPassword;
         if (!password) {
             this.platform.log.error("\u672A\u914D\u7F6E\u65B0\u6C38\u4E45\u5BC6\u7801\uFF0C\u8BF7\u5728\u63D2\u4EF6\u914D\u7F6E\u4E2D\u586B\u5199 lockNewPassword");

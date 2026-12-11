@@ -24,24 +24,24 @@ export class Lock01 extends BaseAccessory {
       .getCharacteristic(this.Characteristic.ContactSensorState)
       .onGet(this.getUnlockState.bind(this));
 
-    // 3) Generate temporary password (stateless switch)
+    // 3) Generate temporary password (switch)
     const tempPwd = this.setServices(
       'temp-password',
-      this.platform.Service.StatelessProgrammableSwitch,
+      this.platform.Service.Switch,
       '生成临时密码',
     );
     tempPwd
-      .getCharacteristic(this.Characteristic.ProgrammableSwitchEvent)
+      .getCharacteristic(this.Characteristic.On)
       .onSet(this.onTempPasswordTrigger.bind(this));
 
-    // 4) Change permanent password (stateless switch)
+    // 4) Change permanent password (switch)
     const permPwd = this.setServices(
       'permanent-password',
-      this.platform.Service.StatelessProgrammableSwitch,
+      this.platform.Service.Switch,
       '修改永久密码',
     );
     permPwd
-      .getCharacteristic(this.Characteristic.ProgrammableSwitchEvent)
+      .getCharacteristic(this.Characteristic.On)
       .onSet(this.onPermanentPasswordTrigger.bind(this));
 
     this.updateBattery();
@@ -130,7 +130,11 @@ export class Lock01 extends BaseAccessory {
   }
 
   async onTempPasswordTrigger(value: CharacteristicValue) {
-    if (value !== this.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS) {
+    // Reset the switch to off right away; it is a momentary action trigger.
+    this.services['temp-password']
+      ?.getCharacteristic(this.Characteristic.On)
+      .updateValue(false);
+    if (value !== true) {
       return;
     }
     const password = this.getTempPassword();
@@ -151,7 +155,11 @@ export class Lock01 extends BaseAccessory {
   }
 
   async onPermanentPasswordTrigger(value: CharacteristicValue) {
-    if (value !== this.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS) {
+    // Reset the switch to off right away; it is a momentary action trigger.
+    this.services['permanent-password']
+      ?.getCharacteristic(this.Characteristic.On)
+      .updateValue(false);
+    if (value !== true) {
       return;
     }
     const password = this.platform.config.lockNewPassword;
