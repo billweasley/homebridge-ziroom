@@ -125,8 +125,6 @@ export class ZiroomHomebridgePlatform implements DynamicPlatformPlugin {
     const resp = await this.request.updatePermanentPassword(lock.context.deviceInfo.devUuid, content);
     lock.context.lockPermanentPassword = content;
     this.api.updatePlatformAccessories([lock]);
-    const info = lock.getService(this.Service.AccessoryInformation);
-    info?.updateCharacteristic(this.Characteristic.FirmwareRevision, content);
     this.log.info(lock.displayName, `永久密码已修改（id=${resp?.id}）`);
     return resp;
   }

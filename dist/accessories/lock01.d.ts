@@ -12,6 +12,5 @@ export declare class Lock01 extends BaseAccessory {
     getUnlockState(): number;
     private updateUnlockRecord;
     private isRecent;
-    private updatePasswordDisplay;
     private updateBattery;
 }

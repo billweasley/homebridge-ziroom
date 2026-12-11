@@ -25,7 +25,6 @@ export class Lock01 extends BaseAccessory {
       .onGet(this.getUnlockState.bind(this));
 
     this.updateBattery();
-    this.updatePasswordDisplay();
     void this.updateUnlockRecord();
     this.startPolling(this.platform.getPollingIntervalMs('lockPollIntervalMinutes', 60));
   }
@@ -92,12 +91,6 @@ export class Lock01 extends BaseAccessory {
       return false;
     }
     return Date.now() - parsed < windowMs;
-  }
-
-  private updatePasswordDisplay() {
-    const pwd = this.accessory.context.lockPermanentPassword;
-    const info = this.accessory.getService(this.platform.Service.AccessoryInformation);
-    info?.updateCharacteristic(this.Characteristic.FirmwareRevision, pwd || '未设置');
   }
 
   private updateBattery() {

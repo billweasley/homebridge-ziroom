@@ -372,7 +372,6 @@ class Lock01 extends BaseAccessory {
         const unlock = this.setServices('unlock', this.platform.Service.ContactSensor, "\u6700\u8FD1\u5F00\u9501");
         unlock.getCharacteristic(this.Characteristic.ContactSensorState).onGet(this.getUnlockState.bind(this));
         this.updateBattery();
-        this.updatePasswordDisplay();
         this.updateUnlockRecord();
         this.startPolling(this.platform.getPollingIntervalMs('lockPollIntervalMinutes', 60));
     }
@@ -416,11 +415,6 @@ class Lock01 extends BaseAccessory {
         const parsed = new Date(time.replace(' ', 'T')).getTime();
         if (!Number.isFinite(parsed)) return false;
         return Date.now() - parsed < windowMs;
-    }
-    updatePasswordDisplay() {
-        const pwd = this.accessory.context.lockPermanentPassword;
-        const info = this.accessory.getService(this.platform.Service.AccessoryInformation);
-        null == info || info.updateCharacteristic(this.Characteristic.FirmwareRevision, pwd || "\u672A\u8BBE\u7F6E");
     }
     updateBattery() {
         const battery = this.services.battery;
@@ -830,8 +824,6 @@ class ZiroomHomebridgePlatform {
         this.api.updatePlatformAccessories([
             lock
         ]);
-        const info = lock.getService(this.Service.AccessoryInformation);
-        null == info || info.updateCharacteristic(this.Characteristic.FirmwareRevision, content);
         this.log.info(lock.displayName, `\u{6C38}\u{4E45}\u{5BC6}\u{7801}\u{5DF2}\u{4FEE}\u{6539}\u{FF08}id=${null == resp ? void 0 : resp.id}\u{FF09}`);
         return resp;
     }
