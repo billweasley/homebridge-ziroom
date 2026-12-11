@@ -62,7 +62,11 @@ HomeKit 将水浸传感器表示为 Leak Sensor，将智能门锁的电量表示
 
 ### 接入 Home Assistant（通用步骤）
 
-在 `configuration.yaml` 中配置（把 `<HOST>` / `<PORT>` / `<TOKEN>` 替换成实际值）：
+在 `configuration.yaml` 中配置。下面占位符的含义：
+
+- `<HOST>`：Homebridge 所在主机的地址（HA 与 Homebridge 同机则填 `localhost`，不同机则填 Homebridge 主机的局域网 IP，如 `192.168.32.5`）
+- `<PORT>`：插件配置里的 `apiPort`（如上例的 `40291`）
+- `<TOKEN>`：插件配置里的 `apiToken`（鉴权用，请求头 `X-Api-Token` 带上）
 
 ```yaml
 rest:
