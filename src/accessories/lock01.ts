@@ -45,6 +45,7 @@ export class Lock01 extends BaseAccessory {
       .onSet(this.onPermanentPasswordTrigger.bind(this));
 
     this.updateBattery();
+    this.updatePasswordDisplay();
     void this.updateUnlockRecord();
     this.startPolling(this.platform.getPollingIntervalMs('lockPollIntervalMinutes', 60));
   }
@@ -135,15 +136,8 @@ export class Lock01 extends BaseAccessory {
     }
     const password = this.getTempPassword();
     const validMinutes = this.getTempPasswordValidMinutes();
-    const now = Math.floor(Date.now() / 1000);
     try {
-      const resp = await this.platform.request.createTemporaryPassword(
-        this.deviceInfo.devUuid,
-        password,
-        now,
-        now + validMinutes * 60,
-      );
-      this.setStatus(`临时密码已生成: ${password}（${validMinutes} 分钟内有效，id=${resp?.id}）`);
+      await this.platform.createLockTemporaryPassword(password, validMinutes);
     } catch (error) {
       this.platform.log.error('生成临时密码失败', this.accessory.displayName, error);
       this.setStatus(`生成临时密码失败: ${this.errorMessage(error)}`);
@@ -164,11 +158,7 @@ export class Lock01 extends BaseAccessory {
       return;
     }
     try {
-      const resp = await this.platform.request.updatePermanentPassword(
-        this.deviceInfo.devUuid,
-        String(password),
-      );
-      this.setStatus(`永久密码已修改（id=${resp?.id}）`);
+      await this.platform.setLockPermanentPassword(String(password));
     } catch (error) {
       this.platform.log.error('修改永久密码失败', this.accessory.displayName, error);
       this.setStatus(`修改永久密码失败: ${this.errorMessage(error)}`);
@@ -195,8 +185,12 @@ export class Lock01 extends BaseAccessory {
 
   private setStatus(message: string) {
     this.platform.log.info(this.accessory.displayName, message);
+  }
+
+  private updatePasswordDisplay() {
+    const pwd = this.accessory.context.lockPermanentPassword;
     const info = this.accessory.getService(this.platform.Service.AccessoryInformation);
-    info?.updateCharacteristic(this.Characteristic.FirmwareRevision, message.slice(0, 64));
+    info?.updateCharacteristic(this.Characteristic.FirmwareRevision, pwd || '未设置');
   }
 
   private updateBattery() {

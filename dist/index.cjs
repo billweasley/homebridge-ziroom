@@ -26,6 +26,7 @@ __webpack_require__.r(__webpack_exports__);
 __webpack_require__.d(__webpack_exports__, {
     default: ()=>src
 });
+const external_node_http_namespaceObject = require("node:http");
 function _define_property(obj, key, value) {
     if (key in obj) Object.defineProperty(obj, key, {
         value: value,
@@ -401,6 +402,7 @@ class Lock01 extends BaseAccessory {
         const permPwd = this.setServices('permanent-password', this.platform.Service.Switch, "\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801");
         permPwd.getCharacteristic(this.Characteristic.On).onSet(this.onPermanentPasswordTrigger.bind(this));
         this.updateBattery();
+        this.updatePasswordDisplay();
         this.updateUnlockRecord();
         this.startPolling(this.platform.getPollingIntervalMs('lockPollIntervalMinutes', 60));
     }
@@ -458,10 +460,8 @@ class Lock01 extends BaseAccessory {
         if (true !== value) return;
         const password = this.getTempPassword();
         const validMinutes = this.getTempPasswordValidMinutes();
-        const now = Math.floor(Date.now() / 1000);
         try {
-            const resp = await this.platform.request.createTemporaryPassword(this.deviceInfo.devUuid, password, now, now + 60 * validMinutes);
-            this.setStatus(`\u{4E34}\u{65F6}\u{5BC6}\u{7801}\u{5DF2}\u{751F}\u{6210}: ${password}\u{FF08}${validMinutes} \u{5206}\u{949F}\u{5185}\u{6709}\u{6548}\u{FF0C}id=${null == resp ? void 0 : resp.id}\u{FF09}`);
+            await this.platform.createLockTemporaryPassword(password, validMinutes);
         } catch (error) {
             this.platform.log.error("\u751F\u6210\u4E34\u65F6\u5BC6\u7801\u5931\u8D25", this.accessory.displayName, error);
             this.setStatus(`\u{751F}\u{6210}\u{4E34}\u{65F6}\u{5BC6}\u{7801}\u{5931}\u{8D25}: ${this.errorMessage(error)}`);
@@ -479,8 +479,7 @@ class Lock01 extends BaseAccessory {
             return;
         }
         try {
-            const resp = await this.platform.request.updatePermanentPassword(this.deviceInfo.devUuid, String(password));
-            this.setStatus(`\u{6C38}\u{4E45}\u{5BC6}\u{7801}\u{5DF2}\u{4FEE}\u{6539}\u{FF08}id=${null == resp ? void 0 : resp.id}\u{FF09}`);
+            await this.platform.setLockPermanentPassword(String(password));
         } catch (error) {
             this.platform.log.error("\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801\u5931\u8D25", this.accessory.displayName, error);
             this.setStatus(`\u{4FEE}\u{6539}\u{6C38}\u{4E45}\u{5BC6}\u{7801}\u{5931}\u{8D25}: ${this.errorMessage(error)}`);
@@ -500,8 +499,11 @@ class Lock01 extends BaseAccessory {
     }
     setStatus(message) {
         this.platform.log.info(this.accessory.displayName, message);
+    }
+    updatePasswordDisplay() {
+        const pwd = this.accessory.context.lockPermanentPassword;
         const info = this.accessory.getService(this.platform.Service.AccessoryInformation);
-        null == info || info.updateCharacteristic(this.Characteristic.FirmwareRevision, message.slice(0, 64));
+        null == info || info.updateCharacteristic(this.Characteristic.FirmwareRevision, pwd || "\u672A\u8BBE\u7F6E");
     }
     updateBattery() {
         const battery = this.services.battery;
@@ -857,6 +859,7 @@ class ZiroomHomebridgePlatform {
         if (existingAccessory) {
             this.log.info("\u4ECE\u7F13\u5B58\u4E2D\u83B7\u53D6\u8BBE\u5907", existingAccessory.displayName);
             existingAccessory.context = {
+                ...existingAccessory.context,
                 deviceInfo: device
             };
             this.api.updatePlatformAccessories([
@@ -898,6 +901,104 @@ class ZiroomHomebridgePlatform {
     getDeviceName(device) {
         return `${device.rname} - ${device.devName}`;
     }
+    getLockAccessory() {
+        return this.accessories.find((accessory)=>{
+            var _accessory_context_deviceInfo;
+            return (null == (_accessory_context_deviceInfo = accessory.context.deviceInfo) ? void 0 : _accessory_context_deviceInfo.modelCode) === 'lock01';
+        });
+    }
+    async setLockPermanentPassword(content) {
+        const lock = this.getLockAccessory();
+        if (!lock) throw new Error("\u672A\u627E\u5230\u95E8\u9501\u8BBE\u5907");
+        const resp = await this.request.updatePermanentPassword(lock.context.deviceInfo.devUuid, content);
+        lock.context.lockPermanentPassword = content;
+        this.api.updatePlatformAccessories([
+            lock
+        ]);
+        const info = lock.getService(this.Service.AccessoryInformation);
+        null == info || info.updateCharacteristic(this.Characteristic.FirmwareRevision, content);
+        this.log.info(lock.displayName, `\u{6C38}\u{4E45}\u{5BC6}\u{7801}\u{5DF2}\u{4FEE}\u{6539}\u{FF08}id=${null == resp ? void 0 : resp.id}\u{FF09}`);
+        return resp;
+    }
+    async createLockTemporaryPassword(content, validMinutes) {
+        const lock = this.getLockAccessory();
+        if (!lock) throw new Error("\u672A\u627E\u5230\u95E8\u9501\u8BBE\u5907");
+        const now = Math.floor(Date.now() / 1000);
+        const resp = await this.request.createTemporaryPassword(lock.context.deviceInfo.devUuid, content, now, now + 60 * validMinutes);
+        this.log.info(lock.displayName, `\u{4E34}\u{65F6}\u{5BC6}\u{7801}\u{5DF2}\u{751F}\u{6210}: ${content}\u{FF08}${validMinutes} \u{5206}\u{949F}\u{5185}\u{6709}\u{6548}\u{FF0C}id=${null == resp ? void 0 : resp.id}\u{FF09}`);
+        return resp;
+    }
+    startHttpApi() {
+        const port = Number(this.config.apiPort);
+        if (!Number.isFinite(port) || port <= 0) return;
+        const token = this.config.apiToken ? String(this.config.apiToken) : '';
+        this.httpServer = (0, external_node_http_namespaceObject.createServer)(async (req, res)=>{
+            const send = (status, data)=>{
+                res.writeHead(status, {
+                    'Content-Type': 'application/json'
+                });
+                res.end(JSON.stringify(data));
+            };
+            if (token && req.headers['x-api-token'] !== token) return void send(401, {
+                error: 'unauthorized'
+            });
+            const url = new URL(req.url ?? '/', 'http://localhost');
+            try {
+                if ('GET' === req.method && '/lock/password' === url.pathname) {
+                    const lock = this.getLockAccessory();
+                    send(200, {
+                        password: (null == lock ? void 0 : lock.context.lockPermanentPassword) ?? ''
+                    });
+                    return;
+                }
+                if ('POST' === req.method && '/lock/password' === url.pathname) {
+                    const body = JSON.parse(await this.readBody(req));
+                    if (!body.content) return void send(400, {
+                        error: 'content is required'
+                    });
+                    await this.setLockPermanentPassword(String(body.content));
+                    send(200, {
+                        ok: true
+                    });
+                    return;
+                }
+                if ('POST' === req.method && '/lock/temp-password' === url.pathname) {
+                    const body = JSON.parse(await this.readBody(req));
+                    if (!body.content) return void send(400, {
+                        error: 'content is required'
+                    });
+                    await this.createLockTemporaryPassword(String(body.content), Number(body.validMinutes) || 60);
+                    send(200, {
+                        ok: true
+                    });
+                    return;
+                }
+                send(404, {
+                    error: 'not found'
+                });
+            } catch (error) {
+                send(400, {
+                    error: error instanceof Error ? error.message : String(error)
+                });
+            }
+        });
+        this.httpServer.listen(port, ()=>{
+            this.log.info(`\u{9501}\u{5BC6}\u{7801} HTTP API \u{76D1}\u{542C}\u{7AEF}\u{53E3} ${port}`);
+        });
+        this.httpServer.on('error', (error)=>{
+            this.log.error("\u9501\u5BC6\u7801 HTTP API \u542F\u52A8\u5931\u8D25", error);
+        });
+    }
+    readBody(req) {
+        return new Promise((resolve, reject)=>{
+            let data = '';
+            req.on('data', (chunk)=>{
+                data += chunk;
+            });
+            req.on('end', ()=>resolve(data));
+            req.on('error', reject);
+        });
+    }
     constructor(log, config, api){
         platform_define_property(this, "log", void 0);
         platform_define_property(this, "config", void 0);
@@ -906,15 +1007,18 @@ class ZiroomHomebridgePlatform {
         platform_define_property(this, "Characteristic", void 0);
         platform_define_property(this, "accessories", void 0);
         platform_define_property(this, "request", void 0);
+        platform_define_property(this, "httpServer", void 0);
         this.log = log;
         this.config = config;
         this.api = api;
         this.Service = this.api.hap.Service;
         this.Characteristic = this.api.hap.Characteristic;
         this.accessories = [];
+        this.httpServer = null;
         this.request = new ZiroomRequest(this.log, this.config);
         this.api.on('didFinishLaunching', ()=>{
             this.discoverDevices();
+            this.startHttpApi();
         });
     }
 }

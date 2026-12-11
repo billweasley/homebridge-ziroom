@@ -16,4 +16,16 @@ export declare class ZiroomHomebridgePlatform implements DynamicPlatformPlugin {
     private handleAccessory;
     private getAccessoryClass;
     private getDeviceName;
+    private getLockAccessory;
+    /** 修改永久密码（单一路径：Homebridge 开关与 HTTP API 都走这里） */
+    setLockPermanentPassword(content: string): Promise<{
+        id: number;
+    }>;
+    /** 生成临时密码（单一路径） */
+    createLockTemporaryPassword(content: string, validMinutes: number): Promise<{
+        id: number;
+    }>;
+    private httpServer;
+    private startHttpApi;
+    private readBody;
 }

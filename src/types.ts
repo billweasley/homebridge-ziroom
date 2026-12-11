@@ -4,6 +4,8 @@ export type ZiroomPlatformAccessory = PlatformAccessory<ZiroomPlatformAccessoryC
 
 export type ZiroomPlatformAccessoryContext = {
   deviceInfo: ZiroomDeviceInfo;
+  /** 最近设置的永久密码（人给定，插件持久化这份单点记录） */
+  lockPermanentPassword?: string;
 };
 
 export interface ZiroomDeviceInfo {

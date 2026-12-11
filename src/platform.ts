@@ -1,4 +1,5 @@
 import type { API, Characteristic, DynamicPlatformPlugin, Logger, PlatformConfig, Service } from 'homebridge';
+import { createServer, type Server } from 'node:http';
 import { Conditioner02, Curtain01, Light03, Light04, Lock01, WaterImmersion01 } from './accessories';
 import { ZiroomRequest, type ZiroomRequestOptions } from './request';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
@@ -33,6 +34,7 @@ export class ZiroomHomebridgePlatform implements DynamicPlatformPlugin {
     this.request = new ZiroomRequest(this.log, this.config as ZiroomRequestOptions);
     this.api.on('didFinishLaunching', () => {
       this.discoverDevices();
+      this.startHttpApi();
     });
   }
 
@@ -69,6 +71,7 @@ export class ZiroomHomebridgePlatform implements DynamicPlatformPlugin {
     if (existingAccessory) {
       this.log.info('从缓存中获取设备', existingAccessory.displayName);
       existingAccessory.context = {
+        ...existingAccessory.context,
         deviceInfo: device,
       };
       this.api.updatePlatformAccessories([existingAccessory]);
@@ -107,5 +110,111 @@ export class ZiroomHomebridgePlatform implements DynamicPlatformPlugin {
 
   private getDeviceName(device: ZiroomDeviceInfo) {
     return `${device.rname} - ${device.devName}`;
+  }
+
+  private getLockAccessory(): ZiroomPlatformAccessory | undefined {
+    return this.accessories.find((accessory) => accessory.context.deviceInfo?.modelCode === 'lock01');
+  }
+
+  /** 修改永久密码（单一路径：Homebridge 开关与 HTTP API 都走这里） */
+  async setLockPermanentPassword(content: string) {
+    const lock = this.getLockAccessory();
+    if (!lock) {
+      throw new Error('未找到门锁设备');
+    }
+    const resp = await this.request.updatePermanentPassword(lock.context.deviceInfo.devUuid, content);
+    lock.context.lockPermanentPassword = content;
+    this.api.updatePlatformAccessories([lock]);
+    const info = lock.getService(this.Service.AccessoryInformation);
+    info?.updateCharacteristic(this.Characteristic.FirmwareRevision, content);
+    this.log.info(lock.displayName, `永久密码已修改（id=${resp?.id}）`);
+    return resp;
+  }
+
+  /** 生成临时密码（单一路径） */
+  async createLockTemporaryPassword(content: string, validMinutes: number) {
+    const lock = this.getLockAccessory();
+    if (!lock) {
+      throw new Error('未找到门锁设备');
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const resp = await this.request.createTemporaryPassword(
+      lock.context.deviceInfo.devUuid,
+      content,
+      now,
+      now + validMinutes * 60,
+    );
+    this.log.info(lock.displayName, `临时密码已生成: ${content}（${validMinutes} 分钟内有效，id=${resp?.id}）`);
+    return resp;
+  }
+
+  private httpServer: Server | null = null;
+
+  private startHttpApi() {
+    const port = Number(this.config.apiPort);
+    if (!Number.isFinite(port) || port <= 0) {
+      return;
+    }
+    const token = this.config.apiToken ? String(this.config.apiToken) : '';
+
+    this.httpServer = createServer(async (req, res) => {
+      const send = (status: number, data: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(data));
+      };
+      if (token && req.headers['x-api-token'] !== token) {
+        send(401, { error: 'unauthorized' });
+        return;
+      }
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      try {
+        if (req.method === 'GET' && url.pathname === '/lock/password') {
+          const lock = this.getLockAccessory();
+          send(200, { password: lock?.context.lockPermanentPassword ?? '' });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/lock/password') {
+          const body = JSON.parse(await this.readBody(req));
+          if (!body.content) {
+            send(400, { error: 'content is required' });
+            return;
+          }
+          await this.setLockPermanentPassword(String(body.content));
+          send(200, { ok: true });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/lock/temp-password') {
+          const body = JSON.parse(await this.readBody(req));
+          if (!body.content) {
+            send(400, { error: 'content is required' });
+            return;
+          }
+          await this.createLockTemporaryPassword(String(body.content), Number(body.validMinutes) || 60);
+          send(200, { ok: true });
+          return;
+        }
+        send(404, { error: 'not found' });
+      } catch (error) {
+        send(400, { error: error instanceof Error ? error.message : String(error) });
+      }
+    });
+
+    this.httpServer.listen(port, () => {
+      this.log.info(`锁密码 HTTP API 监听端口 ${port}`);
+    });
+    this.httpServer.on('error', (error) => {
+      this.log.error('锁密码 HTTP API 启动失败', error);
+    });
+  }
+
+  private readBody(req: import('node:http').IncomingMessage): Promise<string> {
+    return new Promise((resolve, reject) => {
+      let data = '';
+      req.on('data', (chunk) => {
+        data += chunk;
+      });
+      req.on('end', () => resolve(data));
+      req.on('error', reject);
+    });
   }
 }

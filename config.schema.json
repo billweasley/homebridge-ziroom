@@ -67,6 +67,18 @@
         "minimum": 1,
         "default": 60,
         "description": "How long the generated temporary password stays valid."
+      },
+      "apiPort": {
+        "title": "Lock API Port",
+        "type": "integer",
+        "required": false,
+        "description": "Optional local HTTP API port for Home Assistant to call (set lock password / create temp password / query password). Leave 0 to disable."
+      },
+      "apiToken": {
+        "title": "Lock API Token",
+        "type": "string",
+        "required": false,
+        "description": "Optional bearer token for the local HTTP API (sent as X-Api-Token header). Leave empty for no auth."
       }
     }
   }

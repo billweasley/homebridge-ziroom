@@ -21,5 +21,6 @@ export declare class Lock01 extends BaseAccessory {
     private resetSwitch;
     private errorMessage;
     private setStatus;
+    private updatePasswordDisplay;
     private updateBattery;
 }
