@@ -109,9 +109,6 @@ export class ZiroomHomebridgePlatform implements DynamicPlatformPlugin {
   }
 
   private getDeviceName(device: ZiroomDeviceInfo) {
-    if (device.modelCode === 'lock01') {
-      return '自如门锁';
-    }
     return `${device.rname} - ${device.devName}`;
   }
 

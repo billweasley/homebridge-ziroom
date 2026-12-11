@@ -814,7 +814,6 @@ class ZiroomHomebridgePlatform {
         }
     }
     getDeviceName(device) {
-        if ('lock01' === device.modelCode) return "\u81EA\u5982\u95E8\u9501";
         return `${device.rname} - ${device.devName}`;
     }
     getLockAccessory() {
