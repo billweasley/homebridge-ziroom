@@ -429,8 +429,6 @@ class Lock01 extends BaseAccessory {
         return Number.isFinite(minutes) && minutes > 0 ? minutes : 60;
     }
     async onTempPasswordTrigger(value) {
-        var _this_services_temppassword;
-        null == (_this_services_temppassword = this.services['temp-password']) || _this_services_temppassword.getCharacteristic(this.Characteristic.On).updateValue(false);
         if (true !== value) return;
         const password = this.getTempPassword();
         const validMinutes = this.getTempPasswordValidMinutes();
@@ -441,16 +439,17 @@ class Lock01 extends BaseAccessory {
         } catch (error) {
             this.platform.log.error("\u751F\u6210\u4E34\u65F6\u5BC6\u7801\u5931\u8D25", this.accessory.displayName, error);
             this.setStatus(`\u{751F}\u{6210}\u{4E34}\u{65F6}\u{5BC6}\u{7801}\u{5931}\u{8D25}: ${this.errorMessage(error)}`);
+        } finally{
+            this.resetSwitch('temp-password');
         }
     }
     async onPermanentPasswordTrigger(value) {
-        var _this_services_permanentpassword;
-        null == (_this_services_permanentpassword = this.services['permanent-password']) || _this_services_permanentpassword.getCharacteristic(this.Characteristic.On).updateValue(false);
         if (true !== value) return;
         const password = this.platform.config.lockNewPassword;
         if (!password) {
             this.platform.log.error("\u672A\u914D\u7F6E\u65B0\u6C38\u4E45\u5BC6\u7801\uFF0C\u8BF7\u5728\u63D2\u4EF6\u914D\u7F6E\u4E2D\u586B\u5199 lockNewPassword");
             this.setStatus("\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801\u5931\u8D25: \u672A\u914D\u7F6E lockNewPassword");
+            this.resetSwitch('permanent-password');
             return;
         }
         try {
@@ -459,7 +458,15 @@ class Lock01 extends BaseAccessory {
         } catch (error) {
             this.platform.log.error("\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801\u5931\u8D25", this.accessory.displayName, error);
             this.setStatus(`\u{4FEE}\u{6539}\u{6C38}\u{4E45}\u{5BC6}\u{7801}\u{5931}\u{8D25}: ${this.errorMessage(error)}`);
+        } finally{
+            this.resetSwitch('permanent-password');
         }
+    }
+    resetSwitch(key) {
+        setTimeout(()=>{
+            var _this_services_key;
+            null == (_this_services_key = this.services[key]) || _this_services_key.getCharacteristic(this.Characteristic.On).updateValue(false);
+        }, 500);
     }
     errorMessage(error) {
         if (error instanceof Error) return error.message;

@@ -130,10 +130,6 @@ export class Lock01 extends BaseAccessory {
   }
 
   async onTempPasswordTrigger(value: CharacteristicValue) {
-    // Reset the switch to off right away; it is a momentary action trigger.
-    this.services['temp-password']
-      ?.getCharacteristic(this.Characteristic.On)
-      .updateValue(false);
     if (value !== true) {
       return;
     }
@@ -151,14 +147,12 @@ export class Lock01 extends BaseAccessory {
     } catch (error) {
       this.platform.log.error('生成临时密码失败', this.accessory.displayName, error);
       this.setStatus(`生成临时密码失败: ${this.errorMessage(error)}`);
+    } finally {
+      this.resetSwitch('temp-password');
     }
   }
 
   async onPermanentPasswordTrigger(value: CharacteristicValue) {
-    // Reset the switch to off right away; it is a momentary action trigger.
-    this.services['permanent-password']
-      ?.getCharacteristic(this.Characteristic.On)
-      .updateValue(false);
     if (value !== true) {
       return;
     }
@@ -166,6 +160,7 @@ export class Lock01 extends BaseAccessory {
     if (!password) {
       this.platform.log.error('未配置新永久密码，请在插件配置中填写 lockNewPassword');
       this.setStatus('修改永久密码失败: 未配置 lockNewPassword');
+      this.resetSwitch('permanent-password');
       return;
     }
     try {
@@ -177,7 +172,18 @@ export class Lock01 extends BaseAccessory {
     } catch (error) {
       this.platform.log.error('修改永久密码失败', this.accessory.displayName, error);
       this.setStatus(`修改永久密码失败: ${this.errorMessage(error)}`);
+    } finally {
+      this.resetSwitch('permanent-password');
     }
+  }
+
+  private resetSwitch(key: string) {
+    // 延时复位，避免在 onSet 写事务内同步 updateValue 被覆盖
+    setTimeout(() => {
+      this.services[key]
+        ?.getCharacteristic(this.Characteristic.On)
+        .updateValue(false);
+    }, 500);
   }
 
   private errorMessage(error: unknown): string {

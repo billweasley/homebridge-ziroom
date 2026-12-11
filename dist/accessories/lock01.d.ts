@@ -18,6 +18,7 @@ export declare class Lock01 extends BaseAccessory {
     private getTempPasswordValidMinutes;
     onTempPasswordTrigger(value: CharacteristicValue): Promise<void>;
     onPermanentPasswordTrigger(value: CharacteristicValue): Promise<void>;
+    private resetSwitch;
     private errorMessage;
     private setStatus;
     private updateBattery;
