@@ -43,11 +43,30 @@
         "description": "How often the water detector refreshes its state from Ziroom, in minutes. Must be greater than zero."
       },
       "lockPollIntervalMinutes": {
-        "title": "Lock Battery Poll Interval (minutes)",
+        "title": "Lock Poll Interval (minutes)",
         "type": "integer",
         "minimum": 1,
         "default": 60,
-        "description": "How often the smart lock battery level refreshes from Ziroom."
+        "description": "How often the smart lock battery level and unlock records refresh from Ziroom."
+      },
+      "lockNewPassword": {
+        "title": "New Permanent Password",
+        "type": "string",
+        "required": false,
+        "description": "The permanent lock password to set when the '修改永久密码' switch is triggered. Should be 6 digits or more."
+      },
+      "lockTempPassword": {
+        "title": "Temporary Password Content",
+        "type": "string",
+        "required": false,
+        "description": "Fixed temporary password content. Leave empty to generate a random 6-digit password each time the switch is triggered."
+      },
+      "lockTempPasswordValidMinutes": {
+        "title": "Temporary Password Validity (minutes)",
+        "type": "integer",
+        "minimum": 1,
+        "default": 60,
+        "description": "How long the generated temporary password stays valid."
       }
     }
   }

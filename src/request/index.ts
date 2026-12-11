@@ -207,4 +207,84 @@ export class ZiroomRequest {
     });
     return resp;
   }
+
+  /** 开锁记录（timeNum: 查询最近 N 天的记录，默认 1 天） */
+  public async getLockRecords(devUuid: string, timeNum = 1) {
+    const hid = await this.getHid();
+    return this.request<{ eventLogList: LockEventLog[]; totalNum: number }>('/homeapi/v2/getLockRecords', {
+      devUuid,
+      hid,
+      timeNum,
+      uid: this.uid,
+    });
+  }
+
+  /** 查询临时密码状态 */
+  public async getTemporaryPasswordStatus(devUuid: string) {
+    const hid = await this.getHid();
+    return this.request<{ passwordStatus: string }>('/homeapi/v1/lock/queryTemporaryPasswordStatus', {
+      uid: this.uid,
+      hid,
+      devUuid,
+    });
+  }
+
+  /** 查询永久密码状态 */
+  public async getPasswordStatus(devUuid: string) {
+    const hid = await this.getHid();
+    return this.request<{ callbackStatus: number; recordCode: string; recordMessage: string }>(
+      '/homeapi/v2/lock/queryPasswordStatus',
+      {
+        devUuid,
+        hid,
+        isGroup: 0,
+        operExtra: LOCK_OPER_EXTRA,
+        uid: this.uid,
+      },
+    );
+  }
+
+  /** 生成临时密码（startTime/endTime 为 unix 秒） */
+  public async createTemporaryPassword(devUuid: string, content: string, startTime: number, endTime: number) {
+    const hid = await this.getHid();
+    return this.request<{ id: number }>('/homeapi/v1/lock/addNewAndOldSysPassword', {
+      hid,
+      startTime,
+      endTime,
+      lockPasswordType: 6,
+      content,
+      devUuid,
+    });
+  }
+
+  /** 修改永久密码 */
+  public async updatePermanentPassword(devUuid: string, content: string) {
+    const hid = await this.getHid();
+    return this.request<{ id: number }>('/homeapi/v1/lock/addNewAndOldSysPassword', {
+      content,
+      deadline: 0,
+      devUuid,
+      hid,
+      operExtra: LOCK_OPER_EXTRA,
+      operateType: 1,
+      starttime: 0,
+      uid: this.uid,
+    });
+  }
 }
+
+export interface LockEventLog {
+  dateName: string;
+  recordList: {
+    eventName: string;
+    needHighlight: number;
+    time: string;
+  }[];
+}
+
+/** 锁密码操作的操作上下文（抓包自自如 App 7.22.7） */
+const LOCK_OPER_EXTRA = {
+  operLocation: '1',
+  operSource: '19',
+  operType: '1',
+};

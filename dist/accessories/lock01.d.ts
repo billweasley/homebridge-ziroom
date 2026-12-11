@@ -1,11 +1,24 @@
+import type { CharacteristicValue } from 'homebridge';
 import { BaseAccessory } from './base';
-/** Exposes the confirmed lock battery reading. Lock status values and remote
- * lock commands are not mapped because the Ziroom profile does not define a
- * control operation for this lock model. */
+/** Exposes the smart lock battery (read-only), recent unlock records, and
+ * lock password-management actions (generate temporary password, change
+ * permanent password). Password operations go through Ziroom's lock APIs and
+ * do not require the app gesture password. */
 export declare class Lock01 extends BaseAccessory {
+    private lastUnlockKey;
     init(): void;
     onDeviceInfoChange(): void;
     getBatteryLevel(): number;
     getLowBatteryStatus(): number;
+    getUnlockState(): number;
+    private lastUnlockOpen;
+    private updateUnlockRecord;
+    private isRecent;
+    private getTempPassword;
+    private getTempPasswordValidMinutes;
+    onTempPasswordTrigger(value: CharacteristicValue): Promise<void>;
+    onPermanentPasswordTrigger(value: CharacteristicValue): Promise<void>;
+    private errorMessage;
+    private setStatus;
     private updateBattery;
 }

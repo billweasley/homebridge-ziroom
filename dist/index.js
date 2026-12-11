@@ -352,12 +352,29 @@ class Light04 extends BaseAccessory {
         await this.setDeviceProps('set_on_off', value ? '1' : '0');
     }
 }
+function lock01_define_property(obj, key, value) {
+    if (key in obj) Object.defineProperty(obj, key, {
+        value: value,
+        enumerable: true,
+        configurable: true,
+        writable: true
+    });
+    else obj[key] = value;
+    return obj;
+}
 class Lock01 extends BaseAccessory {
     init() {
         const battery = this.setServices('battery', this.platform.Service.Battery);
         battery.getCharacteristic(this.Characteristic.BatteryLevel).onGet(this.getBatteryLevel.bind(this));
         battery.getCharacteristic(this.Characteristic.StatusLowBattery).onGet(this.getLowBatteryStatus.bind(this));
+        const unlock = this.setServices('unlock', this.platform.Service.ContactSensor, "\u6700\u8FD1\u5F00\u9501");
+        unlock.getCharacteristic(this.Characteristic.ContactSensorState).onGet(this.getUnlockState.bind(this));
+        const tempPwd = this.setServices('temp-password', this.platform.Service.StatelessProgrammableSwitch, "\u751F\u6210\u4E34\u65F6\u5BC6\u7801");
+        tempPwd.getCharacteristic(this.Characteristic.ProgrammableSwitchEvent).onSet(this.onTempPasswordTrigger.bind(this));
+        const permPwd = this.setServices('permanent-password', this.platform.Service.StatelessProgrammableSwitch, "\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801");
+        permPwd.getCharacteristic(this.Characteristic.ProgrammableSwitchEvent).onSet(this.onPermanentPasswordTrigger.bind(this));
         this.updateBattery();
+        this.updateUnlockRecord();
         this.startPolling(this.platform.getPollingIntervalMs('lockPollIntervalMinutes', 60));
     }
     onDeviceInfoChange() {
@@ -372,6 +389,82 @@ class Lock01 extends BaseAccessory {
         const value = this.getBatteryLevel();
         return value <= 20 ? this.Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW : this.Characteristic.StatusLowBattery.BATTERY_LEVEL_NORMAL;
     }
+    getUnlockState() {
+        return this.lastUnlockOpen ? this.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED : this.Characteristic.ContactSensorState.CONTACT_DETECTED;
+    }
+    async updateUnlockRecord() {
+        const unlock = this.services.unlock;
+        if (!unlock) return;
+        try {
+            const records = await this.platform.request.getLockRecords(this.deviceInfo.devUuid);
+            const list = ((null == records ? void 0 : records.eventLogList) ?? []).flatMap((day)=>day.recordList ?? []).sort((a, b)=>a.time < b.time ? 1 : -1);
+            const latest = list[0];
+            if (latest) {
+                const key = `${latest.time}|${latest.eventName}`;
+                if (key !== this.lastUnlockKey) {
+                    this.lastUnlockKey = key;
+                    this.platform.log.info(this.accessory.displayName, `\u{5F00}\u{9501}\u{8BB0}\u{5F55}: ${latest.eventName} ${latest.time}`);
+                }
+                const windowMs = 2 * this.platform.getPollingIntervalMs('lockPollIntervalMinutes', 60);
+                this.lastUnlockOpen = this.isRecent(latest.time, windowMs);
+            } else this.lastUnlockOpen = false;
+            unlock.getCharacteristic(this.Characteristic.ContactSensorState).updateValue(this.getUnlockState());
+        } catch (error) {
+            this.platform.log.warn("\u8BFB\u53D6\u5F00\u9501\u8BB0\u5F55\u5931\u8D25", this.accessory.displayName, error);
+        }
+    }
+    isRecent(time, windowMs) {
+        const parsed = new Date(time.replace(' ', 'T')).getTime();
+        if (!Number.isFinite(parsed)) return false;
+        return Date.now() - parsed < windowMs;
+    }
+    getTempPassword() {
+        const fixed = this.platform.config.lockTempPassword;
+        if (fixed) return String(fixed);
+        return String(Math.floor(100000 + 900000 * Math.random()));
+    }
+    getTempPasswordValidMinutes() {
+        const minutes = Number(this.platform.config.lockTempPasswordValidMinutes);
+        return Number.isFinite(minutes) && minutes > 0 ? minutes : 60;
+    }
+    async onTempPasswordTrigger(value) {
+        if (value !== this.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS) return;
+        const password = this.getTempPassword();
+        const validMinutes = this.getTempPasswordValidMinutes();
+        const now = Math.floor(Date.now() / 1000);
+        try {
+            const resp = await this.platform.request.createTemporaryPassword(this.deviceInfo.devUuid, password, now, now + 60 * validMinutes);
+            this.setStatus(`\u{4E34}\u{65F6}\u{5BC6}\u{7801}\u{5DF2}\u{751F}\u{6210}: ${password}\u{FF08}${validMinutes} \u{5206}\u{949F}\u{5185}\u{6709}\u{6548}\u{FF0C}id=${null == resp ? void 0 : resp.id}\u{FF09}`);
+        } catch (error) {
+            this.platform.log.error("\u751F\u6210\u4E34\u65F6\u5BC6\u7801\u5931\u8D25", this.accessory.displayName, error);
+            this.setStatus(`\u{751F}\u{6210}\u{4E34}\u{65F6}\u{5BC6}\u{7801}\u{5931}\u{8D25}: ${this.errorMessage(error)}`);
+        }
+    }
+    async onPermanentPasswordTrigger(value) {
+        if (value !== this.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS) return;
+        const password = this.platform.config.lockNewPassword;
+        if (!password) {
+            this.platform.log.error("\u672A\u914D\u7F6E\u65B0\u6C38\u4E45\u5BC6\u7801\uFF0C\u8BF7\u5728\u63D2\u4EF6\u914D\u7F6E\u4E2D\u586B\u5199 lockNewPassword");
+            this.setStatus("\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801\u5931\u8D25: \u672A\u914D\u7F6E lockNewPassword");
+            return;
+        }
+        try {
+            const resp = await this.platform.request.updatePermanentPassword(this.deviceInfo.devUuid, String(password));
+            this.setStatus(`\u{6C38}\u{4E45}\u{5BC6}\u{7801}\u{5DF2}\u{4FEE}\u{6539}\u{FF08}id=${null == resp ? void 0 : resp.id}\u{FF09}`);
+        } catch (error) {
+            this.platform.log.error("\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801\u5931\u8D25", this.accessory.displayName, error);
+            this.setStatus(`\u{4FEE}\u{6539}\u{6C38}\u{4E45}\u{5BC6}\u{7801}\u{5931}\u{8D25}: ${this.errorMessage(error)}`);
+        }
+    }
+    errorMessage(error) {
+        if (error instanceof Error) return error.message;
+        return String(error);
+    }
+    setStatus(message) {
+        this.platform.log.info(this.accessory.displayName, message);
+        const info = this.accessory.getService(this.platform.Service.AccessoryInformation);
+        null == info || info.updateCharacteristic(this.Characteristic.FirmwareRevision, message.slice(0, 64));
+    }
     updateBattery() {
         const battery = this.services.battery;
         if (!battery) return;
@@ -381,6 +474,9 @@ class Lock01 extends BaseAccessory {
             battery.getCharacteristic(this.Characteristic.BatteryLevel).updateValue(level);
             battery.getCharacteristic(this.Characteristic.StatusLowBattery).updateValue(level <= 20 ? this.Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW : this.Characteristic.StatusLowBattery.BATTERY_LEVEL_NORMAL);
         }
+    }
+    constructor(...args){
+        super(...args), lock01_define_property(this, "lastUnlockKey", ''), lock01_define_property(this, "lastUnlockOpen", false);
     }
 }
 const LOW_BATTERY = 'wsdl_low_battery_change';
@@ -608,6 +704,57 @@ class ZiroomRequest {
         });
         return resp;
     }
+    async getLockRecords(devUuid, timeNum = 1) {
+        const hid = await this.getHid();
+        return this.request('/homeapi/v2/getLockRecords', {
+            devUuid,
+            hid,
+            timeNum,
+            uid: this.uid
+        });
+    }
+    async getTemporaryPasswordStatus(devUuid) {
+        const hid = await this.getHid();
+        return this.request('/homeapi/v1/lock/queryTemporaryPasswordStatus', {
+            uid: this.uid,
+            hid,
+            devUuid
+        });
+    }
+    async getPasswordStatus(devUuid) {
+        const hid = await this.getHid();
+        return this.request('/homeapi/v2/lock/queryPasswordStatus', {
+            devUuid,
+            hid,
+            isGroup: 0,
+            operExtra: LOCK_OPER_EXTRA,
+            uid: this.uid
+        });
+    }
+    async createTemporaryPassword(devUuid, content, startTime, endTime) {
+        const hid = await this.getHid();
+        return this.request('/homeapi/v1/lock/addNewAndOldSysPassword', {
+            hid,
+            startTime,
+            endTime,
+            lockPasswordType: 6,
+            content,
+            devUuid
+        });
+    }
+    async updatePermanentPassword(devUuid, content) {
+        const hid = await this.getHid();
+        return this.request('/homeapi/v1/lock/addNewAndOldSysPassword', {
+            content,
+            deadline: 0,
+            devUuid,
+            hid,
+            operExtra: LOCK_OPER_EXTRA,
+            operateType: 1,
+            starttime: 0,
+            uid: this.uid
+        });
+    }
     constructor(log, options){
         request_define_property(this, "log", void 0);
         request_define_property(this, "options", void 0);
@@ -625,6 +772,11 @@ class ZiroomRequest {
 }
 request_define_property(ZiroomRequest, "SECRET_KEY", 'vpRZ1kmU');
 request_define_property(ZiroomRequest, "IV", 'EbpU4WtY');
+const LOCK_OPER_EXTRA = {
+    operLocation: '1',
+    operSource: '19',
+    operType: '1'
+};
 const PLATFORM_NAME = 'ZiroomHomebridgePlugin';
 const PLUGIN_NAME = 'homebridge-ziroom';
 function platform_define_property(obj, key, value) {
