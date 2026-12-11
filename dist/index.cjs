@@ -78,10 +78,11 @@ class BaseAccessory {
     }
     setServices(key, service, name) {
         const existingService = this.accessory.getService(key);
-        if (existingService) {
+        if (existingService && existingService.UUID === service.UUID) {
             this.services[key] = existingService;
             return existingService;
         }
+        if (existingService) this.accessory.removeService(existingService);
         const serviceName = name ? `${this.accessory.displayName} - ${name}` : this.accessory.displayName;
         const newService = this.accessory.addService(service, serviceName, key);
         newService.setCharacteristic(this.Characteristic.Name, serviceName);

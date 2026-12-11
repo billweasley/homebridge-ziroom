@@ -69,11 +69,16 @@ export abstract class BaseAccessory {
   }
 
   protected setServices<T extends typeof Service>(key: string, service: T, name?: string): InstanceType<T> {
-    // 检查服务是否已存在
+    // 检查服务是否已存在，且类型一致
     const existingService = this.accessory.getService(key);
-    if (existingService) {
+    if (existingService && existingService.UUID === (service as any).UUID) {
       this.services[key] = existingService;
       return existingService as InstanceType<T>;
+    }
+
+    // 类型不匹配（例如旧版本遗留的其它服务）：移除旧服务再重建
+    if (existingService) {
+      this.accessory.removeService(existingService);
     }
 
     // 创建新服务
