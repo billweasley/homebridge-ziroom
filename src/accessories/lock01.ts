@@ -1,15 +1,15 @@
-import type { CharacteristicValue } from 'homebridge';
 import { BaseAccessory } from './base';
 
-/** Exposes the smart lock battery (read-only), recent unlock records, and
- * lock password-management actions (generate temporary password, change
- * permanent password). Password operations go through Ziroom's lock APIs and
- * do not require the app gesture password. */
+/** Exposes the smart lock battery (read-only), recent unlock records, and the
+ * current permanent password record. Password changes are triggered through
+ * the platform's HTTP API (single implementation), not HomeKit switches. */
 export class Lock01 extends BaseAccessory {
   private lastUnlockKey = '';
 
+  private lastUnlockOpen = false;
+
   init() {
-    // 1) Battery (existing, read-only)
+    // 1) Battery (read-only)
     const battery = this.setServices('battery', this.platform.Service.Battery);
     battery
       .getCharacteristic(this.Characteristic.BatteryLevel)
@@ -23,26 +23,6 @@ export class Lock01 extends BaseAccessory {
     unlock
       .getCharacteristic(this.Characteristic.ContactSensorState)
       .onGet(this.getUnlockState.bind(this));
-
-    // 3) Generate temporary password (switch)
-    const tempPwd = this.setServices(
-      'temp-password',
-      this.platform.Service.Switch,
-      '生成临时密码',
-    );
-    tempPwd
-      .getCharacteristic(this.Characteristic.On)
-      .onSet(this.onTempPasswordTrigger.bind(this));
-
-    // 4) Change permanent password (switch)
-    const permPwd = this.setServices(
-      'permanent-password',
-      this.platform.Service.Switch,
-      '修改永久密码',
-    );
-    permPwd
-      .getCharacteristic(this.Characteristic.On)
-      .onSet(this.onPermanentPasswordTrigger.bind(this));
 
     this.updateBattery();
     this.updatePasswordDisplay();
@@ -70,13 +50,10 @@ export class Lock01 extends BaseAccessory {
   }
 
   getUnlockState(): number {
-    // Re-fetched during polling; fall back to "closed" when unknown.
     return this.lastUnlockOpen
       ? this.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED
       : this.Characteristic.ContactSensorState.CONTACT_DETECTED;
   }
-
-  private lastUnlockOpen = false;
 
   private async updateUnlockRecord() {
     const unlock = this.services.unlock;
@@ -115,76 +92,6 @@ export class Lock01 extends BaseAccessory {
       return false;
     }
     return Date.now() - parsed < windowMs;
-  }
-
-  private getTempPassword(): string {
-    const fixed = this.platform.config.lockTempPassword;
-    if (fixed) {
-      return String(fixed);
-    }
-    return String(Math.floor(100000 + Math.random() * 900000));
-  }
-
-  private getTempPasswordValidMinutes(): number {
-    const minutes = Number(this.platform.config.lockTempPasswordValidMinutes);
-    return Number.isFinite(minutes) && minutes > 0 ? minutes : 60;
-  }
-
-  async onTempPasswordTrigger(value: CharacteristicValue) {
-    if (value !== true) {
-      return;
-    }
-    const password = this.getTempPassword();
-    const validMinutes = this.getTempPasswordValidMinutes();
-    try {
-      await this.platform.createLockTemporaryPassword(password, validMinutes);
-    } catch (error) {
-      this.platform.log.error('生成临时密码失败', this.accessory.displayName, error);
-      this.setStatus(`生成临时密码失败: ${this.errorMessage(error)}`);
-    } finally {
-      this.resetSwitch('temp-password');
-    }
-  }
-
-  async onPermanentPasswordTrigger(value: CharacteristicValue) {
-    if (value !== true) {
-      return;
-    }
-    const password = this.platform.config.lockNewPassword;
-    if (!password) {
-      this.platform.log.error('未配置新永久密码，请在插件配置中填写 lockNewPassword');
-      this.setStatus('修改永久密码失败: 未配置 lockNewPassword');
-      this.resetSwitch('permanent-password');
-      return;
-    }
-    try {
-      await this.platform.setLockPermanentPassword(String(password));
-    } catch (error) {
-      this.platform.log.error('修改永久密码失败', this.accessory.displayName, error);
-      this.setStatus(`修改永久密码失败: ${this.errorMessage(error)}`);
-    } finally {
-      this.resetSwitch('permanent-password');
-    }
-  }
-
-  private resetSwitch(key: string) {
-    // 延时复位，避免在 onSet 写事务内同步 updateValue 被覆盖
-    setTimeout(() => {
-      this.services[key]
-        ?.getCharacteristic(this.Characteristic.On)
-        .updateValue(false);
-    }, 500);
-  }
-
-  private errorMessage(error: unknown): string {
-    if (error instanceof Error) {
-      return error.message;
-    }
-    return String(error);
-  }
-
-  private setStatus(message: string) {
-    this.platform.log.info(this.accessory.displayName, message);
   }
 
   private updatePasswordDisplay() {

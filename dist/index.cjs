@@ -397,10 +397,6 @@ class Lock01 extends BaseAccessory {
         battery.getCharacteristic(this.Characteristic.StatusLowBattery).onGet(this.getLowBatteryStatus.bind(this));
         const unlock = this.setServices('unlock', this.platform.Service.ContactSensor, "\u6700\u8FD1\u5F00\u9501");
         unlock.getCharacteristic(this.Characteristic.ContactSensorState).onGet(this.getUnlockState.bind(this));
-        const tempPwd = this.setServices('temp-password', this.platform.Service.Switch, "\u751F\u6210\u4E34\u65F6\u5BC6\u7801");
-        tempPwd.getCharacteristic(this.Characteristic.On).onSet(this.onTempPasswordTrigger.bind(this));
-        const permPwd = this.setServices('permanent-password', this.platform.Service.Switch, "\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801");
-        permPwd.getCharacteristic(this.Characteristic.On).onSet(this.onPermanentPasswordTrigger.bind(this));
         this.updateBattery();
         this.updatePasswordDisplay();
         this.updateUnlockRecord();
@@ -446,59 +442,6 @@ class Lock01 extends BaseAccessory {
         const parsed = new Date(time.replace(' ', 'T')).getTime();
         if (!Number.isFinite(parsed)) return false;
         return Date.now() - parsed < windowMs;
-    }
-    getTempPassword() {
-        const fixed = this.platform.config.lockTempPassword;
-        if (fixed) return String(fixed);
-        return String(Math.floor(100000 + 900000 * Math.random()));
-    }
-    getTempPasswordValidMinutes() {
-        const minutes = Number(this.platform.config.lockTempPasswordValidMinutes);
-        return Number.isFinite(minutes) && minutes > 0 ? minutes : 60;
-    }
-    async onTempPasswordTrigger(value) {
-        if (true !== value) return;
-        const password = this.getTempPassword();
-        const validMinutes = this.getTempPasswordValidMinutes();
-        try {
-            await this.platform.createLockTemporaryPassword(password, validMinutes);
-        } catch (error) {
-            this.platform.log.error("\u751F\u6210\u4E34\u65F6\u5BC6\u7801\u5931\u8D25", this.accessory.displayName, error);
-            this.setStatus(`\u{751F}\u{6210}\u{4E34}\u{65F6}\u{5BC6}\u{7801}\u{5931}\u{8D25}: ${this.errorMessage(error)}`);
-        } finally{
-            this.resetSwitch('temp-password');
-        }
-    }
-    async onPermanentPasswordTrigger(value) {
-        if (true !== value) return;
-        const password = this.platform.config.lockNewPassword;
-        if (!password) {
-            this.platform.log.error("\u672A\u914D\u7F6E\u65B0\u6C38\u4E45\u5BC6\u7801\uFF0C\u8BF7\u5728\u63D2\u4EF6\u914D\u7F6E\u4E2D\u586B\u5199 lockNewPassword");
-            this.setStatus("\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801\u5931\u8D25: \u672A\u914D\u7F6E lockNewPassword");
-            this.resetSwitch('permanent-password');
-            return;
-        }
-        try {
-            await this.platform.setLockPermanentPassword(String(password));
-        } catch (error) {
-            this.platform.log.error("\u4FEE\u6539\u6C38\u4E45\u5BC6\u7801\u5931\u8D25", this.accessory.displayName, error);
-            this.setStatus(`\u{4FEE}\u{6539}\u{6C38}\u{4E45}\u{5BC6}\u{7801}\u{5931}\u{8D25}: ${this.errorMessage(error)}`);
-        } finally{
-            this.resetSwitch('permanent-password');
-        }
-    }
-    resetSwitch(key) {
-        setTimeout(()=>{
-            var _this_services_key;
-            null == (_this_services_key = this.services[key]) || _this_services_key.getCharacteristic(this.Characteristic.On).updateValue(false);
-        }, 500);
-    }
-    errorMessage(error) {
-        if (error instanceof Error) return error.message;
-        return String(error);
-    }
-    setStatus(message) {
-        this.platform.log.info(this.accessory.displayName, message);
     }
     updatePasswordDisplay() {
         const pwd = this.accessory.context.lockPermanentPassword;
@@ -899,6 +842,7 @@ class ZiroomHomebridgePlatform {
         }
     }
     getDeviceName(device) {
+        if ('lock01' === device.modelCode) return "\u81EA\u5982\u95E8\u9501";
         return `${device.rname} - ${device.devName}`;
     }
     getLockAccessory() {
@@ -967,7 +911,7 @@ class ZiroomHomebridgePlatform {
                     if (!body.content) return void send(400, {
                         error: 'content is required'
                     });
-                    await this.createLockTemporaryPassword(String(body.content), Number(body.validMinutes) || 60);
+                    await this.createLockTemporaryPassword(String(body.content), Number(body.validMinutes) || 120);
                     send(200, {
                         ok: true
                     });

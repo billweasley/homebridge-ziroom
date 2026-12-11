@@ -109,6 +109,9 @@ export class ZiroomHomebridgePlatform implements DynamicPlatformPlugin {
   }
 
   private getDeviceName(device: ZiroomDeviceInfo) {
+    if (device.modelCode === 'lock01') {
+      return '自如门锁';
+    }
     return `${device.rname} - ${device.devName}`;
   }
 
@@ -189,7 +192,7 @@ export class ZiroomHomebridgePlatform implements DynamicPlatformPlugin {
             send(400, { error: 'content is required' });
             return;
           }
-          await this.createLockTemporaryPassword(String(body.content), Number(body.validMinutes) || 60);
+          await this.createLockTemporaryPassword(String(body.content), Number(body.validMinutes) || 120);
           send(200, { ok: true });
           return;
         }
