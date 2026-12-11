@@ -10,19 +10,22 @@ npm i -g --unsafe-perm homebridge homebridge-ziroom
 
 ## 配置
 
-自行抓取自如 APP 登录后的 Token 配置在 Homebridge 配置文件中，如下：
+可使用 `account` + `password` 自动登录（推荐），或自行抓取自如 APP 登录后的 Token 手动配置：
 
 ```jsonc
 {
-  // ...
   "platforms": [
     {
-      "platform": "ziroom",
+      "platform": "ZiroomHomebridgePlugin",
       "name": "Ziroom",
-      "token": "token",
-      "hid": "hid", // 可选，如果填入合同号，则会自动查找合同对应的房间
-      "detectorPollIntervalMinutes": 0.5, // 可选，水浸传感器轮询分钟数，默认 0.5（30 秒）
-      "lockPollIntervalMinutes": 60 // 可选，智能锁电量轮询分钟数，默认 60
+      "account": "手机号",        // 账号密码登录（会通过 HTTP 接口换取 token）
+      "password": "登录密码",
+      // "token": "token",         // 或手动填 token（与 account/password 二选一）
+      "hid": "合同号",            // 可选，填入后自动查找对应房间
+      "detectorPollIntervalMinutes": 0.5, // 可选，水浸传感器轮询分钟数，默认 0.5
+      "lockPollIntervalMinutes": 60,      // 可选，智能锁电量/开锁记录轮询分钟数，默认 60
+      "apiPort": 40291,          // 可选，本地 HTTP API 端口（供 HA 调用），0 表示禁用
+      "apiToken": "随机字符串"   // 可选，HTTP API 鉴权 token（X-Api-Token 头）
     }
   ]
 }
@@ -30,13 +33,10 @@ npm i -g --unsafe-perm homebridge homebridge-ziroom
 
 ## 支持的设备
 
-自如的智能设备有很多种，目前支持的设备如下：
-
 - [x] 空调
 - [x] 灯
 - [x] 窗帘
-- [x] 智能门锁电量（只读；不支持读取门锁状态或下发开锁/密码操作）
-- [ ] 智能门锁状态与控制
+- [x] 智能门锁（电量、最近开锁记录、密码管理，见下文）
 - [ ] 浴霸
 - [x] 水浸传感器（只读，含电量；已实机验证）
 - [ ] 烟雾传感器
@@ -44,6 +44,95 @@ npm i -g --unsafe-perm homebridge homebridge-ziroom
 - [ ] 单键开关
 - [ ] 双键开关
 
-HomeKit 将水浸传感器表示为 Leak Sensor。
+HomeKit 将水浸传感器表示为 Leak Sensor，将智能门锁的电量表示为 Battery、最近开锁表示为 Contact Sensor。
 
-水浸传感器状态默认每 30 秒从自如刷新一次，智能门锁电量默认每 60 分钟刷新一次。可用 `detectorPollIntervalMinutes` 和 `lockPollIntervalMinutes` 调整轮询间隔；水浸传感器间隔须大于零，门锁电量间隔最小 1 分钟。HomeKit/HA 读取时使用最近一次缓存值。水浸传感器已实机验证。智能锁目前只支持查看电量，不支持读取锁状态、下发密码或临时密码，也不支持远程开锁。
+## 智能门锁密码管理
+
+插件内置一个可选的**本地 HTTP API**，用于修改门锁永久密码 / 生成临时密码 / 查询当前密码。所有密码改动都走这一套实现（单一路径），并把「最近设置的永久密码」持久化在插件里（HomeKit 配件信息 `FirmwareRevision` 也会回显当前密码）。
+
+### HTTP API
+
+| 方法 | 路径 | 请求体 | 说明 |
+|---|---|---|---|
+| GET | `/lock/password` | - | 返回 `{"password":"当前永久密码"}` |
+| POST | `/lock/password` | `{"content":"新密码"}` | 修改永久密码 |
+| POST | `/lock/temp-password` | `{"content":"临时密码","validMinutes":120}` | 生成临时密码（默认 120 分钟） |
+
+鉴权：配置了 `apiToken` 时，请求需带 `X-Api-Token: <apiToken>` 头。
+
+### 接入 Home Assistant（通用步骤）
+
+在 `configuration.yaml` 中配置（把 `<HOST>` / `<PORT>` / `<TOKEN>` 替换成实际值）：
+
+```yaml
+rest:
+  - resource: http://<HOST>:<PORT>/lock/password
+    scan_interval: 300
+    headers:
+      X-Api-Token: <TOKEN>
+    sensor:
+      - name: 自如锁当前密码
+        value_template: "{{ value_json.password }}"
+
+input_text:
+  ziroom_lock_new_password:
+    name: 新永久密码
+    min: 6
+    max: 16
+    mode: password
+  ziroom_lock_temp_password:
+    name: 临时密码
+    min: 6
+    max: 16
+    mode: password
+
+input_number:
+  ziroom_lock_temp_valid_minutes:
+    name: 临时密码有效期（分钟）
+    min: 10
+    max: 1440
+    initial: 120
+    step: 10
+    mode: box
+
+rest_command:
+  ziroom_set_lock_password:
+    url: http://<HOST>:<PORT>/lock/password
+    method: post
+    content_type: application/json
+    headers:
+      X-Api-Token: <TOKEN>
+    payload: '{"content": "{{ password }}"}'
+  ziroom_create_temp_password:
+    url: http://<HOST>:<PORT>/lock/temp-password
+    method: post
+    content_type: application/json
+    headers:
+      X-Api-Token: <TOKEN>
+    payload: '{"content": "{{ password }}", "validMinutes": {{ valid_minutes | default(120) }}}'
+```
+
+脚本（`scripts.yaml`）：
+
+```yaml
+ziroom_rotate_lock_password:
+  alias: 修改门锁永久密码
+  sequence:
+    - service: rest_command.ziroom_set_lock_password
+      data:
+        password: "{{ states('input_text.ziroom_lock_new_password') }}"
+
+ziroom_create_temp_password:
+  alias: 生成门锁临时密码
+  sequence:
+    - service: rest_command.ziroom_create_temp_password
+      data:
+        password: "{{ states('input_text.ziroom_lock_temp_password') }}"
+        valid_minutes: "{{ states('input_number.ziroom_lock_temp_valid_minutes') | int(120) }}"
+```
+
+## 注意
+
+- 密码接口由自如 App 7.22.7 逆向得出，随 App 升级可能失效。
+- 密码改动需在锁联网状态下进行；修改永久密码有频率限制（cooldown），失败信息会写入 Homebridge 日志。
+- 临时密码用于访客/保洁等场景，到期自动失效。
